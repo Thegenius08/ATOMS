@@ -122,7 +122,11 @@ pub struct FullReport {
     pub longitude: f64,
     pub timezone: String,
     pub models: Vec<String>,
-    /// ISO 8601, ora di generazione (UTC).
+    /// Modelli che hanno restituito almeno un valore (fonti attive).
+    #[serde(default)]
+    pub models_active: Vec<String>,
+    /// ISO 8601 con offset, ora di generazione in Europe/Rome
+    /// (non UTC: l'ora mostrata in pagina deve coincidere con l'ora locale).
     pub generated_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<Current>,
@@ -363,13 +367,17 @@ pub async fn build_full_report(
         max_humidity,
     );
 
+    let models_active = crate::openmeteo::active_models(&forecast, models);
     Ok(FullReport {
         location,
         latitude: forecast.latitude,
         longitude: forecast.longitude,
         timezone: forecast.timezone,
         models: models.to_vec(),
-        generated_at: chrono::Utc::now().to_rfc3339(),
+        models_active,
+        generated_at: chrono::Utc::now()
+            .with_timezone(&chrono_tz::Europe::Rome)
+            .to_rfc3339(),
         current: forecast.current.clone(),
         days: days_out,
         hourly: hourly_out,
