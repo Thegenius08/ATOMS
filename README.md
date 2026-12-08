@@ -1,23 +1,39 @@
 # ATOMS — meteo consensus
 
-**ATOMS** è un'app a riga di comando in Rust che confronta le previsioni di
-più modelli meteorologici e ne calcola un **consenso**: per ogni giorno (e,
-se richiesto, per ogni ora) aggrega i valori di tutti i modelli con mediana,
-media, minimo, massimo, spread e un indice di accordo.
+**ATOMS** è un'app meteo multi-modello in Rust, ispirata ad Aliseo: confronta
+le previsioni di più modelli meteorologici e ne calcola un **consenso**: per
+ogni giorno (e, se richiesto, per ogni ora) aggrega i valori di tutti i
+modelli con mediana, media, minimo, massimo, spread e un indice di accordo.
 
-Dati: [Open-Meteo](https://open-meteo.com/) — Forecast API e Geocoding API.
-**Non serve nessuna chiave API.**
+Funziona come CLI e come server web (pagina stile Aliseo: hero, oraria,
+nowcast, 10 giorni con grafico, schede ambientali, mappa con radar).
+
+Dati: [Open-Meteo](https://open-meteo.com/) — Forecast API, Geocoding API
+e Air Quality API. **Non serve nessuna chiave API.**
+Radar: RainViewer. Mappe: OpenStreetMap.
 
 ## Modelli
 
-Di default vengono usati 4 modelli:
+Di default vengono usati 8 modelli (solo quelli che restituiscono dati;
+i valori nulli vengono saltati, quindi il conteggio varia per
+variabile/giorno):
 
 - `ecmwf_ifs025` — ECMWF IFS (0.25°)
 - `gfs_seamless` — GFS (NOAA)
 - `icon_seamless` — ICON (DWD)
 - `meteofrance_seamless` — Météo-France
+- `gem_seamless` — GEM (Canada)
+- `ukmo_seamless` — UK Met Office
+- `jma_seamless` — JMA (Giappone)
+- `metno_seamless` — MET Norway
 
-Puoi cambiarli con `--models`, ad esempio `--models ecmwf_ifs025,gfs_seamless`.
+Se la chiamata a 8 modelli fallisce, ATOMS riprova con i 4 originali
+(ECMWF, GFS, ICON, Météo-France). Puoi cambiarli con `--models`, ad
+esempio `--models ecmwf_ifs025,gfs_seamless`.
+
+**Onestà sui dati:** ATOMS dichiara solo i modelli che usa davvero.
+Non dichiara 50 fonti: Aliseo ne dichiara 50 (33 attive), ma ATOMS
+ne usa 8, tutti Open-Meteo, e lo scrive nel piè di pagina.
 
 ## Installazione
 
@@ -59,8 +75,8 @@ Opzioni:
 | `--lat` / `--lon` | — | Coordinate (serve coppia, in alternativa a `--city`) |
 | `--city <nome>` | — | Città, risolta con Open-Meteo Geocoding |
 | `--days <1-7>` | `3` | Giorni di previsione |
-| `--models <lista>` | 4 modelli sopra | Modelli separati da virgola |
-| `--json` | — | Output JSON invece della tabella |
+| `--models <lista>` | 8 modelli sopra | Modelli separati da virgola |
+| `--json` | — | Output JSON invece che tabella leggibile |
 | `--hourly` | — | Aggiunge il consenso orario (temperatura, probabilità precipitazioni, vento) |
 
 ## Web / Vercel
@@ -83,19 +99,40 @@ server parte da solo (è il caso Vercel, che avvia il binario senza
 argomenti ma con `PORT` impostata). Prima, senza argomenti, la CLI
 usciva con errore e Vercel rispondeva 500 `FUNCTION_INVOCATION_FAILED`.
 
+### Pagina web (stile Aliseo)
+
+Pagina unica in italiano, schede in vetro scuro, località di default
+**Lissone** (come Aliseo; senza parametri usa Lissone, non Milano):
+
+- **Header**: logo ATOMS, cambio °C/°F, Cerca località, GPS, Come Funziona, Allerte, Impostazioni (tema chiaro/scuro/auto, salvate nel browser)
+- **Hero**: temperatura attuale gigante, condizione, percepita, max/min di oggi, barra del consenso con i modelli usati, preferiti, aggiorna
+- **Allerte meteo**: derivate dai dati (gelate se min ≤ 0°C, nebbia se visibilità < 1000 m o umidità ≥ 95%, vento se raffiche ≥ 50 km/h, pioggia se probabilità ≥ 70%) — nessuna allerta inventata
+- **Forecast Confidence**: punteggio /100 dall'accordo medio dei modelli, dispersione, rischio
+- **Previsione oraria**: prossime 24h, oggi, domani e giorni successivi; ogni ora icona, temperatura, probabilità di precipitazione e affidabilità
+- **Nowcast precipitazioni**: barre ogni 15 minuti per le prossime 12 ore
+- **Previsioni a 10 giorni**: tabella + grafico SVG (media/max/min) con statistiche
+- **Schede ambientali**: UV massimo, vento e raffiche (direzione, gradi), alba/tramonto, umidità e punto di rugiada, pressione, qualità aria (AQI europeo, PM2.5, PM10)
+- **Mappa**: Leaflet + OpenStreetMap con radar RainViewer; tocca un punto per le previsioni di quel punto
+- **Ricerca**: modale con suggerimenti (via `/api/search`), zone salvate (Lissone, Milano, Lecco, Como, Torino, Roma), preferiti
+
+La pagina è renderizzata dal server: il contenuto principale funziona
+anche senza JavaScript; JS serve per ricerca, mappa, cambio unità e tema.
+
 Rotte:
 
 | Rotta | Descrizione |
 |---|---|
-| `GET /` | Pagina HTML con form (città, giorni), tabella del consenso e link al JSON. Senza parametri usa Milano. Funziona senza JavaScript. |
+| `GET /` | Pagina Aliseo-like. Parametri: `?city=`, `?lat=&lon=`, `?days=` (default 10, 1–10). Senza parametri usa Lissone. |
 | `GET /health` | `{"status":"ok"}` |
-| `GET /api/consensus?city=Roma&days=3` | Report JSON, stessa forma di `--json` |
-| `GET /api/consensus?lat=45.4642&lon=9.19&days=2&models=...&hourly=1` | Report JSON per coordinate |
+| `GET /api/consensus?city=Roma&days=3` | Report JSON completo (corrente, giorni, oraria, 15 minuti, AQI, allerte, confidenza). Stessa base di `--json`, con campi aggiuntivi. |
+| `GET /api/consensus?lat=45.4642&lon=9.19&days=2` | Report JSON per coordinate |
+| `GET /api/search?q=Torino` | Suggerimenti di località (geocoding Open-Meteo) |
+| `GET /api/nowcast?city=Lissone` | Precipitazioni a 15 minuti (consenso) |
 
-Senza città né coordinate, `/api/consensus` usa Milano di default
-(45.4642, 9.19) invece di dare errore. Input non validi (`days` fuori
-1–7, solo `lat` senza `lon`) danno 400 con `{"error": "..."}`;
-errori di Open-Meteo danno 502.
+Senza città né coordinate, `/` e `/api/consensus` usano Lissone di default
+invece di dare errore. Input non validi (`days` fuori 1–10, solo `lat`
+senza `lon`) danno 400 con `{"error": "..."}`; errori di Open-Meteo
+danno 502.
 
 ### Deploy su Vercel
 

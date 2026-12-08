@@ -1,6 +1,6 @@
 [package]
 name = "atoms"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "ATOMS — meteo consensus: previsioni da più modelli Open-Meteo con consenso (mediana, media, spread, accordo)"
 license = "MIT"
