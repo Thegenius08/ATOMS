@@ -3,12 +3,11 @@ use crate::report::{build_full_report, FullReport};
 use crate::weather::{aqi_label, uv_label, weather_code_emoji, weather_code_text, wind_compass};
 use axum::extract::Query;
 use axum::http::{header, StatusCode, Uri};
-use axum::response::{Html, IntoResponse, Json};
+use axum::response::{IntoResponse, Json};
 use axum::routing::get;
 use axum::Router;
-use std::path::PathBuf;
-use tower_http::services::ServeDir;
 use chrono::Datelike;
+use rust_embed::RustEmbed;
 use serde::Deserialize;
 
 /// Località di default (Aliseo): Lissone, risolta via geocoding.
@@ -17,7 +16,7 @@ pub const DEFAULT_CITY: &str = "Lissone";
 pub const DEFAULT_LAT: f64 = 45.6124;
 pub const DEFAULT_LON: f64 = 9.2399;
 pub const DEFAULT_MODELS: &str = crate::openmeteo::DEFAULT_MODELS_21;
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.3.1";
 pub const BUILD: &str = "20261208";
 
 /// Parametri di query condivisi da `/` e `/api/consensus`.
@@ -868,66 +867,98 @@ fn resolve_query_location(q: &ConsensusQuery) -> (Option<&str>, Option<f64>, Opt
     }
 }
 
-/// Directory del frontend statico (il frontend originale Aliseo, in
-/// `web/`). Ordine di ricerca: variabile d'ambiente `ATOMS_WEB_DIR`,
-/// `web/` dalla directory di lavoro, `/app/web` (container), `web/`
-/// accanto all'eseguibile. In locale `cargo test` parte dalla radice
-/// del pacchetto, quindi `web/` si risolve subito.
-pub fn web_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("ATOMS_WEB_DIR") {
-        let p = PathBuf::from(d);
-        if p.join("index.html").exists() {
-            return p;
-        }
+/// Frontend Aliseo incorporato NEL binario in fase di compilazione
+/// (`web/`, solo file di testo: `index.html`, `manifest.json`,
+/// `sw.js`, `assets/*.js/*.css`).
+///
+/// Perché: su Vercel il runtime Rust non include la directory `web/`
+/// nel bundle serverless e la working directory non è quella del
+/// progetto, quindi servire i file da disco (`ServeDir` su `web/`)
+/// falliva a runtime e `/` rispondeva "Frontend non trovato."
+/// (pagina bianca, commit b0e462e, 2026-12-08). Con `rust-embed` i
+/// file sono dentro il binario: nessuna dipendenza da filesystem,
+/// working directory o variabili d'ambiente a runtime. Se `web/`
+/// mancasse in fase di build, la compilazione fallisce: non può più
+/// succedere che il server parta senza frontend.
+///
+/// I PNG (icone/splash) sono esclusi di proposito: non sono mai stati
+/// caricati su GitHub (il connettore rifiuta i binari), quindi non
+/// esistono nemmeno nella build Vercel; includerli solo in locale
+/// renderebbe il binario locale diverso da quello di produzione.
+#[derive(RustEmbed)]
+#[folder = "web/"]
+#[exclude = "*.png"]
+struct Frontend;
+
+/// Contenuto di un file del frontend incorporato, o `None` se il
+/// percorso non è tra quelli incorporati (es. i PNG esclusi).
+pub fn embedded_asset(path: &str) -> Option<Vec<u8>> {
+    Frontend::get(path).map(|f| f.data.into_owned())
+}
+
+/// Nomi di tutti i file incorporati (per test e diagnostica).
+pub fn embedded_files() -> Vec<String> {
+    Frontend::iter().map(|p| p.to_string()).collect()
+}
+
+fn content_type(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "png" => "image/png",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        _ => "application/octet-stream",
     }
-    for cand in ["web", "/app/web"] {
-        let p = PathBuf::from(cand);
-        if p.join("index.html").exists() {
-            return p;
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            for cand in [dir.join("web"), dir.join("../web")] {
-                if cand.join("index.html").exists() {
-                    return cand;
-                }
-            }
-        }
-    }
-    PathBuf::from("web")
+}
+
+fn serve_bytes(path: &str, bytes: Vec<u8>) -> axum::response::Response {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, content_type(path))],
+        bytes,
+    )
+        .into_response()
 }
 
 /// `GET /`: il frontend originale Aliseo (`web/index.html`, byte
-/// identico all'originale a parte un commento HTML). Il frontend è
-/// una SPA React che scarica i dati direttamente da Open-Meteo nel
-/// browser; il server Rust qui serve solo i file statici.
+/// identico all'originale a parte un commento HTML), incorporato nel
+/// binario. Il frontend è una SPA React che scarica i dati
+/// direttamente da Open-Meteo nel browser; il server Rust qui serve
+/// solo i file statici.
 async fn serve_index() -> impl IntoResponse {
-    match tokio::fs::read(web_dir().join("index.html")).await {
-        Ok(bytes) => (
-            StatusCode::OK,
-            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-            bytes,
-        )
-            .into_response(),
-        Err(_) => (
-            StatusCode::NOT_FOUND,
-            Html("<h1>ATOMS</h1><p>Frontend non trovato.</p>"),
+    match embedded_asset("index.html") {
+        Some(bytes) => serve_bytes("index.html", bytes),
+        // Impossibile in pratica: se web/index.html manca, la build
+        // fallisce. Resta un 500 esplicito, mai una pagina bianca.
+        None => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Errore interno: frontend non incorporato nel binario.",
         )
             .into_response(),
     }
 }
 
-/// Fallback SPA: percorsi sconosciuti (non `/api/*`, non `/health`)
-/// servono `index.html`, come fa Aliseo. Le rotte `/api/*`
-/// sconosciute danno invece 404 JSON.
+/// Fallback SPA: un percorso non-API che corrisponde a un file
+/// incorporato (`/assets/*`, `/manifest.json`, `/sw.js`, …) serve
+/// quel file; gli altri percorsi (non `/api/*`) servono `index.html`,
+/// come fa Aliseo. Le rotte `/api/*` sconosciute danno 404 JSON.
 async fn spa_fallback(uri: Uri) -> impl IntoResponse {
-    if uri.path().starts_with("/api/") {
+    let path = uri.path();
+    if path.starts_with("/api/") {
         return (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({ "error": "rotta API sconosciuta" })),
         )
             .into_response();
+    }
+    let rel = path.trim_start_matches('/');
+    if !rel.is_empty() && !rel.contains("..") {
+        if let Some(bytes) = embedded_asset(rel) {
+            return serve_bytes(rel, bytes);
+        }
     }
     serve_index().await.into_response()
 }
@@ -1010,32 +1041,15 @@ async fn api_nowcast(Query(q): Query<ConsensusQuery>) -> impl IntoResponse {
 }
 
 pub fn app() -> Router {
-    let web = web_dir();
     Router::new()
         .route("/", get(serve_index))
         .route("/health", get(health))
         .route("/api/consensus", get(api_consensus))
         .route("/api/search", get(api_search))
         .route("/api/nowcast", get(api_nowcast))
-        // Frontend statico Aliseo: bundle JS/CSS e lazy chunk in
-        // /assets, icone/splash in /icons, /splash, /app-icon.
-        .nest_service("/assets", ServeDir::new(web.join("assets")))
-        .nest_service("/icons", ServeDir::new(web.join("icons")))
-        .nest_service("/splash", ServeDir::new(web.join("splash")))
-        .nest_service("/app-icon", ServeDir::new(web.join("app-icon")))
-        .route_service(
-            "/manifest.json",
-            tower_http::services::ServeFile::new(web.join("manifest.json")),
-        )
-        .route_service(
-            "/sw.js",
-            tower_http::services::ServeFile::new(web.join("sw.js")),
-        )
-        .route_service(
-            "/apple-touch-icon.png",
-            tower_http::services::ServeFile::new(web.join("apple-touch-icon.png")),
-        )
-        // Fallback SPA (tutto il resto -> index.html), tranne /api/*.
+        // File statici del frontend Aliseo (incorporati nel binario)
+        // e fallback SPA: gestiti da spa_fallback, che serve il file
+        // incorporato se esiste, altrimenti index.html.
         .fallback(spa_fallback)
 }
 

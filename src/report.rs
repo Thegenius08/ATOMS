@@ -93,8 +93,12 @@ pub async fn build_report(
 
     Ok(Report {
         location,
-        latitude: forecast.latitude,
-        longitude: forecast.longitude,
+        // Coordinate RICHIESTE (geocoding), non quelle eco di
+        // Open-Meteo: con più modelli la risposta riporta il punto
+        // di griglia del modello (es. Lissone 45.61236 -> 45.5,
+        // 9.23985 -> 9.25), che non è la località chiesta.
+        latitude: lat,
+        longitude: lon,
         timezone: forecast.timezone,
         models: models.to_vec(),
         days: days_out,
@@ -370,8 +374,9 @@ pub async fn build_full_report(
     let models_active = crate::openmeteo::active_models(&forecast, models);
     Ok(FullReport {
         location,
-        latitude: forecast.latitude,
-        longitude: forecast.longitude,
+        // Vedi sopra: coordinate richieste, non punto di griglia.
+        latitude: lat,
+        longitude: lon,
         timezone: forecast.timezone,
         models: models.to_vec(),
         models_active,
