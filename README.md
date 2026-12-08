@@ -9,7 +9,9 @@ Funziona come CLI e come server web. Dalla 0.3.0 il server Rust
 **serve il frontend originale di Aliseo** (la SPA di Matteo/Fvma,
 byte-identica) e in più espone le API Rust `/api/*` e la CLI:
 ATOMS è quindi in parte Rust (backend + API + CLI) e in parte il
-frontend originale Aliseo.
+frontend originale Aliseo. Dalla 0.3.1 il frontend è **incorporato
+nel binario Rust** in fase di compilazione (vedi sotto): non dipende
+più da nessun file a runtime.
 
 Dati: [Open-Meteo](https://open-meteo.com/) — Forecast API, Geocoding API
 e Air Quality API. **Non serve nessuna chiave API.**
@@ -127,12 +129,27 @@ testa a `index.html`). Stessa grafica, stesse sezioni, stesso
 comportamento: la GUI è identica ad Aliseo per costruzione, non
 una ricostruzione.
 
+**Frontend incorporato nel binario (dalla 0.3.1).** I file di
+`web/` (`index.html`, `manifest.json`, `sw.js`, `assets/*.js/*.css`)
+sono incorporati nel binario Rust in fase di compilazione con
+`rust-embed`: il server li serve dalla memoria, senza leggere nessun
+file a runtime e senza dipendere dalla working directory. Perché:
+la 0.3.0 serviva i file da disco (`ServeDir` su `web/`), ma su
+Vercel il runtime Rust non include `web/` nel bundle serverless e
+la working directory non è quella del progetto — il deploy era
+`Ready` e `/health` funzionava, ma `/` mostrava solo una pagina
+bianca "Frontend non trovato.". Con l'embedding questo non può più
+succedere: se `web/` mancasse, fallisce la compilazione, non il
+server a runtime. I PNG di `icons/`, `splash/` e `app-icon/` sono
+esclusi di proposito: non sono mai stati caricati su GitHub (il
+connettore rifiuta i file binari), quindi non esistono nemmeno
+nella build Vercel.
+
 Il frontend è una SPA React: i dati li scarica **direttamente nel
 browser** da Open-Meteo (19 modelli), Air Quality, RainViewer e
 BigDataCloud — non passa dalle API Rust. Il server Rust serve solo
-i file statici in `web/` (`index.html`, `assets/*` con bundle JS/CSS
-e lazy chunk, `manifest.json`, `sw.js`, `icons/`, `splash/`,
-`app-icon/`) e il fallback SPA (percorsi sconosciuti → `index.html`).
+i file statici incorporati e il fallback SPA (percorsi sconosciuti
+→ `index.html`).
 
 Le API Rust restano disponibili in parallelo (vedi sotto): sono la
 parte Rust di ATOMS, con il consenso a mediana su 21 modelli, e la
@@ -150,7 +167,7 @@ Rotte:
 | Rotta | Descrizione |
 |---|---|
 | `GET /` | Frontend originale Aliseo (SPA). Il server non usa parametri: la SPA legge i suoi (?gps=1, ?search=1) e scarica i dati da Open-Meteo nel browser. |
-| `GET /assets/*`, `/icons/*`, `/splash/*`, `/app-icon/*`, `/manifest.json`, `/sw.js`, `/apple-touch-icon.png` | File statici del frontend Aliseo. |
+| `GET /assets/*`, `/manifest.json`, `/sw.js` | File statici del frontend Aliseo (incorporati nel binario). |
 | `GET /health` | `{"status":"ok"}` |
 | `GET /api/consensus?city=Roma&days=3` | Report JSON completo (corrente, giorni, oraria, 15 minuti, AQI, allerte, confidenza). Stessa base di `--json`, con campi aggiuntivi. |
 | `GET /api/consensus?lat=45.4642&lon=9.19&days=2` | Report JSON per coordinate |
@@ -158,7 +175,10 @@ Rotte:
 | `GET /api/nowcast?city=Lissone` | Precipitazioni a 15 minuti (consenso) |
 
 Senza città né coordinate, `/api/consensus` usa Lissone di default
-invece di dare errore. Input non validi (`days` fuori 1–10, solo `lat`
+invece di dare errore. Le coordinate restituite sono quelle
+geocodificate richieste (es. Lissone 45.61236, 9.23985), non il
+punto di griglia del modello che Open-Meteo riporta nella risposta
+(con più modelli, 45.61236 diventava 45.5). Input non validi (`days` fuori 1–10, solo `lat`
 senza `lon`) danno 400 con `{"error": "..."}`; errori di Open-Meteo
 danno 502. `GET /` serve sempre il frontend Aliseo, senza chiamare
 Open-Meteo dal server.
@@ -168,9 +188,10 @@ Open-Meteo dal server.
 Il progetto include un `Dockerfile` multi-stage alla radice: Vercel,
 quando non rileva altri framework, seleziona il preset **Container**,
 compila l'immagine e la esegue come Function HTTP. Il Dockerfile
-copia anche `web/` (il frontend Aliseo) nell'immagine finale e
-imposta `WORKDIR /app`, così il server trova i file statici a
-runtime. Il container
+copia `web/` (il frontend Aliseo) nello stage di build, perché
+`rust-embed` ne ha bisogno in fase di compilazione; a runtime il
+server non legge più nessun file statico da disco (il frontend è
+dentro il binario). Il container
 ascolta sulla porta 80 o su quella in `PORT` (`ENV PORT=80` nel
 Dockerfile, ma il valore dell'ambiente a runtime ha la precedenza).
 

@@ -51,20 +51,34 @@ async fn search_short_query_returns_empty() {
     assert_eq!(body["results"], serde_json::json!([]));
 }
 
-/// Il frontend Aliseo scaricato esiste ed è l'originale.
+/// Il frontend Aliseo è incorporato nel binario (rust-embed): esiste
+/// anche senza nessuna directory web/ a runtime e senza dipendere
+/// dalla working directory.
 #[test]
-fn aliseo_frontend_files_exist() {
-    let root = atoms::server::web_dir();
-    let index = std::fs::read_to_string(root.join("index.html")).unwrap();
+fn aliseo_frontend_embedded() {
+    use atoms::server::embedded_asset;
+    let index = String::from_utf8(embedded_asset("index.html").unwrap()).unwrap();
     assert!(index.contains("Aliseo"));
     assert!(index.contains("assets/index-DjNNk7uC.js"));
-    assert!(root.join("assets/index-DjNNk7uC.js").exists());
-    assert!(root.join("assets/index--7aucGLH.css").exists());
-    assert!(root.join("assets/SearchSheet-CpNxQXtg.js").exists());
-    assert!(root.join("assets/WeatherMap-Dbve33jS.js").exists());
-    assert!(root.join("assets/SettingsSheet-BXu9mQ-M.js").exists());
-    assert!(root.join("manifest.json").exists());
-    assert!(root.join("sw.js").exists());
+    for path in [
+        "assets/index-DjNNk7uC.js",
+        "assets/index--7aucGLH.css",
+        "assets/SearchSheet-CpNxQXtg.js",
+        "assets/WeatherMap-Dbve33jS.js",
+        "assets/SettingsSheet-BXu9mQ-M.js",
+        "manifest.json",
+        "sw.js",
+    ] {
+        assert!(!embedded_asset(path).unwrap().is_empty(), "{path} vuoto");
+    }
+    // I PNG sono esclusi di proposito (non sono su GitHub).
+    assert!(embedded_asset("icons/icon-512.png").is_none());
+    assert!(embedded_asset("apple-touch-icon.png").is_none());
+    // L'embedding non dipende dal filesystem: i file ci sono anche
+    // se la working directory non contiene web/.
+    let files = atoms::server::embedded_files();
+    assert!(files.iter().any(|f| f == "index.html"));
+    assert!(files.iter().any(|f| f == "assets/index-DjNNk7uC.js"));
 }
 
 async fn spawn_test_server() -> u16 {
@@ -109,6 +123,7 @@ async fn static_assets_served() {
         ("/assets/SettingsSheet-BXu9mQ-M.js", "javascript"),
         ("/assets/ForecastCharts-Ku_yaQg4.js", "javascript"),
         ("/manifest.json", "json"),
+        ("/sw.js", "javascript"),
     ] {
         let resp = client
             .get(format!("http://127.0.0.1:{port}{path}"))
