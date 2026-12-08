@@ -5,8 +5,11 @@ le previsioni di più modelli meteorologici e ne calcola un **consenso**: per
 ogni giorno (e, se richiesto, per ogni ora) aggrega i valori di tutti i
 modelli con mediana, media, minimo, massimo, spread e un indice di accordo.
 
-Funziona come CLI e come server web (pagina stile Aliseo: hero, oraria,
-nowcast, 10 giorni con grafico, schede ambientali, mappa con radar).
+Funziona come CLI e come server web. Dalla 0.3.0 il server Rust
+**serve il frontend originale di Aliseo** (la SPA di Matteo/Fvma,
+byte-identica) e in più espone le API Rust `/api/*` e la CLI:
+ATOMS è quindi in parte Rust (backend + API + CLI) e in parte il
+frontend originale Aliseo.
 
 Dati: [Open-Meteo](https://open-meteo.com/) — Forecast API, Geocoding API
 e Air Quality API. **Non serve nessuna chiave API.**
@@ -115,46 +118,59 @@ server parte da solo (è il caso Vercel, che avvia il binario senza
 argomenti ma con `PORT` impostata). Prima, senza argomenti, la CLI
 usciva con errore e Vercel rispondeva 500 `FUNCTION_INVOCATION_FAILED`.
 
-### Pagina web (stile Aliseo)
+### Pagina web (il frontend originale Aliseo)
 
-Pagina unica in italiano, schede in vetro scuro, località di default
-**Lissone** (come Aliseo; senza parametri usa Lissone, non Milano):
+`GET /` serve `web/index.html`: **il frontend originale di Aliseo**,
+scaricato da `https://meteo-consensus-app-1.vercel.app/` e servito
+byte-identico dal server Rust (solo un commento HTML aggiunto in
+testa a `index.html`). Stessa grafica, stesse sezioni, stesso
+comportamento: la GUI è identica ad Aliseo per costruzione, non
+una ricostruzione.
 
-- **Header**: logo ATOMS, cambio °C/°F, Cerca località, Posizione GPS, Come Funziona, Accessibilità, Allerte (con conteggio), Impostazioni (tema chiaro/scuro/auto, Liquid Glass, intensità vetro, salvate nel browser); pulsante "Torna in alto" in basso a destra
-- **Hero**: temperatura attuale gigante, condizione, percepita, max/min di oggi, barra del consenso con i modelli usati, preferiti, aggiorna
-- **Allerte meteo**: derivate dai dati (gelate se min ≤ 0°C, nebbia se visibilità < 1000 m o umidità ≥ 95%, vento se raffiche ≥ 50 km/h, pioggia se probabilità ≥ 70%) — nessuna allerta inventata
-- **Forecast Confidence**: punteggio /100 dall'accordo medio dei modelli, dispersione, rischio
-- **Previsione oraria**: prossime 24h, oggi, domani e giorni successivi; ogni ora icona, temperatura, probabilità di precipitazione e affidabilità
-- **Nowcast precipitazioni**: barre ogni 15 minuti per le prossime 12 ore
-- **Previsioni a 10 giorni**: tabella + grafico SVG (media/max/min) con statistiche
-- **Schede ambientali**: UV massimo (con intervallo tra i modelli che lo restituiscono), vento e raffiche (direzione, gradi), alba/tramonto, umidità e punto di rugiada, pressione di superficie e a livello del mare, qualità aria (AQI europeo, PM2.5, PM10)
-- **Mappa**: Leaflet + OpenStreetMap con radar RainViewer e interruttore Satellite; tocca un punto per le previsioni di quel punto. Nota: le tessere radar RainViewer sono reali solo fino a zoom 7 (da zoom 8 in su il server restituisce un segnaposto "Zoom Level Not Supported"), quindi la mappa parte a zoom 7 e il layer radar ha `maxZoom: 7`; il percorso delle tessere è quello restituito dall'API RainViewer (`radar.past[].path`), non il timestamp.
-- **Ricerca**: modale con suggerimenti (via `/api/search`), zone salvate (Lissone, Milano, Lecco, Como, Torino, Roma), preferiti
+Il frontend è una SPA React: i dati li scarica **direttamente nel
+browser** da Open-Meteo (19 modelli), Air Quality, RainViewer e
+BigDataCloud — non passa dalle API Rust. Il server Rust serve solo
+i file statici in `web/` (`index.html`, `assets/*` con bundle JS/CSS
+e lazy chunk, `manifest.json`, `sw.js`, `icons/`, `splash/`,
+`app-icon/`) e il fallback SPA (percorsi sconosciuti → `index.html`).
 
-La pagina è renderizzata dal server: il contenuto principale funziona
-anche senza JavaScript; JS serve per ricerca, mappa, cambio unità e tema.
+Le API Rust restano disponibili in parallelo (vedi sotto): sono la
+parte Rust di ATOMS, con il consenso a mediana su 21 modelli, e la
+CLI funziona come prima. La vecchia pagina renderizzata dal server
+Rust (v0.2.x) è stata rimossa: il codice è ancora in `src/server.rs`
+(`render_home`, non usato) per riferimento, ma non viene più servito.
+
+Per aggiornare il frontend a una nuova versione di Aliseo, riscarica
+`web/` dall'origine e ricompila: i nomi dei file con hash cambiano,
+quindi vanno riscaricati tutti gli asset elencati in `index.html`
+e nei bundle (lazy chunk compresi).
 
 Rotte:
 
 | Rotta | Descrizione |
 |---|---|
-| `GET /` | Pagina Aliseo-like. Parametri: `?city=`, `?lat=&lon=`, `?days=` (default 10, 1–10). Senza parametri usa Lissone. |
+| `GET /` | Frontend originale Aliseo (SPA). Il server non usa parametri: la SPA legge i suoi (?gps=1, ?search=1) e scarica i dati da Open-Meteo nel browser. |
+| `GET /assets/*`, `/icons/*`, `/splash/*`, `/app-icon/*`, `/manifest.json`, `/sw.js`, `/apple-touch-icon.png` | File statici del frontend Aliseo. |
 | `GET /health` | `{"status":"ok"}` |
 | `GET /api/consensus?city=Roma&days=3` | Report JSON completo (corrente, giorni, oraria, 15 minuti, AQI, allerte, confidenza). Stessa base di `--json`, con campi aggiuntivi. |
 | `GET /api/consensus?lat=45.4642&lon=9.19&days=2` | Report JSON per coordinate |
 | `GET /api/search?q=Torino` | Suggerimenti di località (geocoding Open-Meteo) |
 | `GET /api/nowcast?city=Lissone` | Precipitazioni a 15 minuti (consenso) |
 
-Senza città né coordinate, `/` e `/api/consensus` usano Lissone di default
+Senza città né coordinate, `/api/consensus` usa Lissone di default
 invece di dare errore. Input non validi (`days` fuori 1–10, solo `lat`
 senza `lon`) danno 400 con `{"error": "..."}`; errori di Open-Meteo
-danno 502.
+danno 502. `GET /` serve sempre il frontend Aliseo, senza chiamare
+Open-Meteo dal server.
 
 ### Deploy su Vercel
 
 Il progetto include un `Dockerfile` multi-stage alla radice: Vercel,
 quando non rileva altri framework, seleziona il preset **Container**,
-compila l'immagine e la esegue come Function HTTP. Il container
+compila l'immagine e la esegue come Function HTTP. Il Dockerfile
+copia anche `web/` (il frontend Aliseo) nell'immagine finale e
+imposta `WORKDIR /app`, così il server trova i file statici a
+runtime. Il container
 ascolta sulla porta 80 o su quella in `PORT` (`ENV PORT=80` nel
 Dockerfile, ma il valore dell'ambiente a runtime ha la precedenza).
 

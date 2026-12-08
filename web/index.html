@@ -1,0 +1,82 @@
+<!doctype html>
+<!-- ATOMS 0.3.0: frontend originale Aliseo (di Matteo/Fvma), servito dal server Rust ATOMS -->
+<html lang="it">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338bdf8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z'/><path d='m13 15-3 5h4l-1 4'/></svg>" />
+    <!-- Pinch-to-zoom consentito (WCAG 1.4.4): niente maximum-scale/user-scalable -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Aliseo — Previsioni Meteo Multi-Modello by Fvma</title>
+    <meta name="description" content="Previsioni meteo in ogni zona con motore statistico di consenso su 21 modelli globali. by Fvma" />
+    <meta name="application-name" content="Aliseo" />
+    <meta name="color-scheme" content="dark" />
+
+    <!-- SEO / condivisione social (niente canonical relativo: dipende dal dominio) -->
+    <meta name="robots" content="index, follow" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Aliseo" />
+    <meta property="og:title" content="Aliseo — Previsioni Meteo Multi-Modello" />
+    <meta property="og:description" content="Consenso statistico su 21 modelli meteo: affidabilità, dispersione e nowcast al quarto d'ora." />
+    <meta property="og:image" content="./icons/icon-512.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Aliseo — Previsioni Meteo Multi-Modello" />
+    <meta name="twitter:description" content="Consenso statistico su 21 modelli meteo: affidabilità, dispersione e nowcast al quarto d'ora." />
+    <meta name="twitter:image" content="./icons/icon-512.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Aliseo",
+        "applicationCategory": "WeatherApplication",
+        "operatingSystem": "Web, iOS, Android",
+        "description": "Previsioni meteo con consenso statistico su 21 modelli globali.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" }
+      }
+    </script>
+
+    <!-- PWA Manifest & iOS Standalone App Support (percorsi relativi: funziona anche in sottocartelle) -->
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="theme-color" content="#0284c7" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Aliseo" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+
+    <!-- Apple Touch Icons: file con dimensioni reali (Safari scala comunque, ma i file devono esistere) -->
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png" />
+    <link rel="apple-touch-icon" sizes="167x167" href="./icons/icon-167.png" />
+    <link rel="apple-touch-icon" sizes="152x152" href="./icons/icon-152.png" />
+    <link rel="apple-touch-icon" sizes="120x120" href="./icons/icon-120.png" />
+
+    <!-- Splash screen iOS: evitano il flash bianco all'avvio della PWA -->
+    <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="./splash/splash-1290x2796.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)" href="./splash/splash-1179x2556.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)" href="./splash/splash-1284x2778.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="./splash/splash-1170x2532.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" href="./splash/splash-1125x2436.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)" href="./splash/splash-828x1792.png" />
+    <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="./splash/splash-750x1334.png" />
+
+    <!-- Nessun web font: usiamo il font di sistema (SF Pro su Apple, Segoe su
+         Windows). Zero richieste esterne, zero flash, rendering immediato. -->
+
+    <script>
+      // Register Service Worker for PWA (scope relativo: ok su root e sottocartelle, solo HTTPS/localhost)
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js', { scope: './' })
+            .then(reg => console.log('PWA Service Worker registrato con successo:', reg.scope))
+            .catch(err => console.log('Errore registrazione Service Worker:', err));
+        });
+      }
+    </script>
+    <script type="module" crossorigin src="./assets/index-DjNNk7uC.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-CbXtAM7H.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-react-CPYPbbnH.js">
+    <link rel="stylesheet" crossorigin href="./assets/index--7aucGLH.css">
+  </head>
+  <body class="bg-slate-950 text-slate-100 antialiased selection:bg-sky-500 selection:text-white">
+    <div id="root"></div>
+  </body>
+</html>

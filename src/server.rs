@@ -2,10 +2,12 @@ use crate::consensus::Stats;
 use crate::report::{build_full_report, FullReport};
 use crate::weather::{aqi_label, uv_label, weather_code_emoji, weather_code_text, wind_compass};
 use axum::extract::Query;
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Json};
 use axum::routing::get;
 use axum::Router;
+use std::path::PathBuf;
+use tower_http::services::ServeDir;
 use chrono::Datelike;
 use serde::Deserialize;
 
@@ -15,7 +17,7 @@ pub const DEFAULT_CITY: &str = "Lissone";
 pub const DEFAULT_LAT: f64 = 45.6124;
 pub const DEFAULT_LON: f64 = 9.2399;
 pub const DEFAULT_MODELS: &str = crate::openmeteo::DEFAULT_MODELS_21;
-pub const VERSION: &str = "0.2.1";
+pub const VERSION: &str = "0.3.0";
 pub const BUILD: &str = "20261208";
 
 /// Parametri di query condivisi da `/` e `/api/consensus`.
@@ -193,6 +195,7 @@ pub fn rainviewer_tile_url(path: &str, z: u8, x: u32, y: u32) -> String {
 /// Zoom massimo supportato dalle tessere radar RainViewer.
 pub const RAINVIEWER_MAX_ZOOM: u8 = 7;
 
+#[allow(dead_code)]
 const CSS: &str = r#"
 :root{--bg1:#0b3d5c;--bg2:#0a2540;--ink:#fff;--muted:#cfe3ef;--glass:rgba(10,30,50,.55);--glass2:rgba(255,255,255,.10);--line:rgba(255,255,255,.18);--teal:#2dd4bf;--yellow:#facc15;--pink:#f472b6;--green:#4ade80;--red:#f87171;--glass-alpha:.55}
 [data-theme="light"]{--bg1:#7ec8e3;--bg2:#e8f4f8;--ink:#0b2536;--muted:#33566e;--glass:rgba(255,255,255,.75);--glass2:rgba(255,255,255,.6);--line:rgba(11,37,54,.15);--teal:#0d9488}
@@ -250,6 +253,7 @@ footer{color:var(--muted);font-size:.85rem;text-align:center;padding:1rem}
 input,select{padding:.5rem;border-radius:10px;border:1px solid var(--line);background:var(--glass2);color:var(--ink);font-size:1rem}
 "#;
 
+#[allow(dead_code)]
 const JS: &str = r#"
 function getUnit(){return localStorage.getItem('atoms-unit')||'C'}
 function setUnit(u){localStorage.setItem('atoms-unit',u);document.getElementById('unitBtn').textContent='°'+u;applyUnit()}
@@ -353,6 +357,7 @@ document.addEventListener('DOMContentLoaded',function(){
 // ---------------------------------------------------------------------------
 
 /// Grafico SVG temperatura 10 giorni: linee media / max / min.
+#[allow(dead_code)]
 fn temp_chart(days: &[crate::output::DayConsensus]) -> String {
     if days.is_empty() {
         return String::new();
@@ -420,6 +425,7 @@ fn temp_chart(days: &[crate::output::DayConsensus]) -> String {
     )
 }
 
+#[allow(dead_code)]
 fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
     let city_value = q
         .city
@@ -862,30 +868,68 @@ fn resolve_query_location(q: &ConsensusQuery) -> (Option<&str>, Option<f64>, Opt
     }
 }
 
-async fn index(Query(q): Query<ConsensusQuery>) -> impl IntoResponse {
-    let days = match parse_days_web(q.days) {
-        Ok(d) => d,
-        Err(e) => {
-            return (
-                StatusCode::BAD_REQUEST,
-                Html(format!("<h1>ATOMS</h1><p>{}</p>", html_escape(&e))),
-            )
-                .into_response();
+/// Directory del frontend statico (il frontend originale Aliseo, in
+/// `web/`). Ordine di ricerca: variabile d'ambiente `ATOMS_WEB_DIR`,
+/// `web/` dalla directory di lavoro, `/app/web` (container), `web/`
+/// accanto all'eseguibile. In locale `cargo test` parte dalla radice
+/// del pacchetto, quindi `web/` si risolve subito.
+pub fn web_dir() -> PathBuf {
+    if let Ok(d) = std::env::var("ATOMS_WEB_DIR") {
+        let p = PathBuf::from(d);
+        if p.join("index.html").exists() {
+            return p;
         }
-    };
-    let models = parse_models(q.models.as_deref());
-    let (city, lat, lon) = resolve_query_location(&q);
-    match build_full_report(city, lat, lon, days, &models).await {
-        Ok(report) => (StatusCode::OK, Html(render_home(&report, &q, days))).into_response(),
-        Err(e) => (
-            StatusCode::BAD_GATEWAY,
-            Html(format!(
-                "<h1>ATOMS</h1><p>Previsione non disponibile al momento: {}</p><p><a href=\"/\">Torna alla home</a></p>",
-                html_escape(&e.to_string())
-            )),
+    }
+    for cand in ["web", "/app/web"] {
+        let p = PathBuf::from(cand);
+        if p.join("index.html").exists() {
+            return p;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for cand in [dir.join("web"), dir.join("../web")] {
+                if cand.join("index.html").exists() {
+                    return cand;
+                }
+            }
+        }
+    }
+    PathBuf::from("web")
+}
+
+/// `GET /`: il frontend originale Aliseo (`web/index.html`, byte
+/// identico all'originale a parte un commento HTML). Il frontend è
+/// una SPA React che scarica i dati direttamente da Open-Meteo nel
+/// browser; il server Rust qui serve solo i file statici.
+async fn serve_index() -> impl IntoResponse {
+    match tokio::fs::read(web_dir().join("index.html")).await {
+        Ok(bytes) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            bytes,
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::NOT_FOUND,
+            Html("<h1>ATOMS</h1><p>Frontend non trovato.</p>"),
         )
             .into_response(),
     }
+}
+
+/// Fallback SPA: percorsi sconosciuti (non `/api/*`, non `/health`)
+/// servono `index.html`, come fa Aliseo. Le rotte `/api/*`
+/// sconosciute danno invece 404 JSON.
+async fn spa_fallback(uri: Uri) -> impl IntoResponse {
+    if uri.path().starts_with("/api/") {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "error": "rotta API sconosciuta" })),
+        )
+            .into_response();
+    }
+    serve_index().await.into_response()
 }
 
 async fn api_consensus(Query(q): Query<ConsensusQuery>) -> impl IntoResponse {
@@ -966,12 +1010,33 @@ async fn api_nowcast(Query(q): Query<ConsensusQuery>) -> impl IntoResponse {
 }
 
 pub fn app() -> Router {
+    let web = web_dir();
     Router::new()
-        .route("/", get(index))
+        .route("/", get(serve_index))
         .route("/health", get(health))
         .route("/api/consensus", get(api_consensus))
         .route("/api/search", get(api_search))
         .route("/api/nowcast", get(api_nowcast))
+        // Frontend statico Aliseo: bundle JS/CSS e lazy chunk in
+        // /assets, icone/splash in /icons, /splash, /app-icon.
+        .nest_service("/assets", ServeDir::new(web.join("assets")))
+        .nest_service("/icons", ServeDir::new(web.join("icons")))
+        .nest_service("/splash", ServeDir::new(web.join("splash")))
+        .nest_service("/app-icon", ServeDir::new(web.join("app-icon")))
+        .route_service(
+            "/manifest.json",
+            tower_http::services::ServeFile::new(web.join("manifest.json")),
+        )
+        .route_service(
+            "/sw.js",
+            tower_http::services::ServeFile::new(web.join("sw.js")),
+        )
+        .route_service(
+            "/apple-touch-icon.png",
+            tower_http::services::ServeFile::new(web.join("apple-touch-icon.png")),
+        )
+        // Fallback SPA (tutto il resto -> index.html), tranne /api/*.
+        .fallback(spa_fallback)
 }
 
 /// Avvia il server HTTP su 0.0.0.0:port.
