@@ -9,7 +9,7 @@ fn format_date(date: &str) -> String {
         .unwrap_or_else(|_| date.to_string())
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct DayConsensus {
     pub date: String,
     pub temperature_max: Option<Stats>,
@@ -17,14 +17,52 @@ pub struct DayConsensus {
     pub precipitation_sum: Option<Stats>,
     pub precipitation_probability_max: Option<Stats>,
     pub wind_speed_max: Option<Stats>,
+    /// Campi aggiuntivi (web / report completo); la CLI li lascia None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apparent_temperature_max: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apparent_temperature_min: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind_gusts_max: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind_direction: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uv_index_max: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sunrise: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sunset: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct HourConsensus {
     pub time: String,
     pub temperature: Option<Stats>,
     pub precipitation_probability: Option<Stats>,
     pub wind_speed: Option<Stats>,
+    /// Campi aggiuntivi (web / report completo); la CLI li lascia None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apparent_temperature: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub precipitation: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather_code: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relative_humidity: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dew_point: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_pressure: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind_direction: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wind_gusts: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_cover: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visibility: Option<Stats>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uv_index: Option<Stats>,
 }
 
 #[derive(Debug, Clone, Serialize)]

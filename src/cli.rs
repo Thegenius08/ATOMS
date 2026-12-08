@@ -24,7 +24,7 @@ pub struct Args {
     /// Modelli, separati da virgola
     #[arg(
         long,
-        default_value = "ecmwf_ifs025,gfs_seamless,icon_seamless,meteofrance_seamless"
+        default_value = "ecmwf_ifs025,gfs_seamless,icon_seamless,meteofrance_seamless,gem_seamless,ukmo_seamless,jma_seamless,metno_seamless"
     )]
     pub models: String,
 

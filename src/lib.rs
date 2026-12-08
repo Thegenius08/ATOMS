@@ -5,3 +5,4 @@ pub mod openmeteo;
 pub mod output;
 pub mod report;
 pub mod server;
+pub mod weather;
