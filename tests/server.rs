@@ -140,6 +140,96 @@ async fn static_assets_served() {
     }
 }
 
+/// I PNG incorporati come base64 (src/png_assets.rs) sono identici
+/// ai file in web/ e vengono serviti come image/png, non come
+/// index.html del fallback SPA.
+#[test]
+fn png_assets_match_local_files() {
+    use atoms::png_assets::png_asset;
+    let cases = [
+        ("icons/icon-120.png", 3369),
+        ("icons/icon-152.png", 4278),
+        ("icons/icon-167.png", 4584),
+        ("icons/icon-180.png", 5091),
+        ("icons/icon-192.png", 5393),
+        ("icons/icon-512.png", 15954),
+        ("app-icon/icon-180.png", 61772),
+        ("app-icon/icon-192.png", 68845),
+        ("app-icon/icon-nav.png", 39632),
+        ("app-icon/icon-512.png", 388550),
+        ("splash/splash-750x1334.png", 86904),
+        ("splash/splash-828x1792.png", 104320),
+        ("splash/splash-1125x2436.png", 174216),
+        ("splash/splash-1170x2532.png", 188881),
+        ("splash/splash-1179x2556.png", 190829),
+        ("splash/splash-1284x2778.png", 222525),
+        ("splash/splash-1290x2796.png", 223446),
+        ("apple-touch-icon.png", 1403779),
+    ];
+    const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
+    for (path, size) in cases {
+        let bytes = png_asset(path).unwrap_or_else(|| panic!("{path} mancante"));
+        assert_eq!(bytes.len(), size, "{path}: dimensione diversa");
+        assert!(bytes.starts_with(PNG_MAGIC), "{path}: non è un PNG");
+        // Confronto byte per byte con il file originale in web/.
+        let local = std::fs::read(format!("web/{path}")).unwrap();
+        assert_eq!(bytes, local.as_slice(), "{path}: byte diversi da web/");
+    }
+    assert_eq!(atoms::png_assets::png_paths().len(), 18);
+    assert!(png_asset("icons/non-esiste.png").is_none());
+}
+
+/// Ogni URL PNG serve il PNG vero: 200, image/png, firma PNG,
+/// dimensione esatta, e MAI l'HTML del fallback SPA.
+#[tokio::test]
+async fn png_urls_serve_real_pngs() {
+    let port = spawn_test_server().await;
+    let client = reqwest::Client::new();
+    let cases = [
+        ("/icons/icon-120.png", 3369),
+        ("/icons/icon-152.png", 4278),
+        ("/icons/icon-167.png", 4584),
+        ("/icons/icon-180.png", 5091),
+        ("/icons/icon-192.png", 5393),
+        ("/icons/icon-512.png", 15954),
+        ("/app-icon/icon-180.png", 61772),
+        ("/app-icon/icon-192.png", 68845),
+        ("/app-icon/icon-nav.png", 39632),
+        ("/app-icon/icon-512.png", 388550),
+        ("/splash/splash-750x1334.png", 86904),
+        ("/splash/splash-828x1792.png", 104320),
+        ("/splash/splash-1125x2436.png", 174216),
+        ("/splash/splash-1170x2532.png", 188881),
+        ("/splash/splash-1179x2556.png", 190829),
+        ("/splash/splash-1284x2778.png", 222525),
+        ("/splash/splash-1290x2796.png", 223446),
+        ("/apple-touch-icon.png", 1403779),
+    ];
+    for (path, size) in cases {
+        let resp = client
+            .get(format!("http://127.0.0.1:{port}{path}"))
+            .send()
+            .await
+            .unwrap();
+        assert!(resp.status().is_success(), "{path}: {}", resp.status());
+        assert!(
+            resp.headers()["content-type"]
+                .to_str()
+                .unwrap()
+                .contains("image/png"),
+            "{path}: {:?}",
+            resp.headers()["content-type"]
+        );
+        let body = resp.bytes().await.unwrap();
+        assert_eq!(body.len(), size, "{path}: dimensione diversa");
+        assert!(body.starts_with(b"\x89PNG\r\n\x1a\n"), "{path}: non è un PNG");
+        assert!(
+            !body.windows(6).any(|w| w == b"Aliseo"),
+            "{path}: servito HTML invece del PNG"
+        );
+    }
+}
+
 /// Fallback SPA: percorso sconosciuto -> index.html; /api/* -> 404 JSON.
 #[tokio::test]
 async fn spa_fallback_serves_index() {

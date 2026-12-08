@@ -881,10 +881,15 @@ fn resolve_query_location(q: &ConsensusQuery) -> (Option<&str>, Option<f64>, Opt
 /// mancasse in fase di build, la compilazione fallisce: non può più
 /// succedere che il server parta senza frontend.
 ///
-/// I PNG (icone/splash) sono esclusi di proposito: non sono mai stati
-/// caricati su GitHub (il connettore rifiuta i binari), quindi non
-/// esistono nemmeno nella build Vercel; includerli solo in locale
-/// renderebbe il binario locale diverso da quello di produzione.
+/// I PNG (icone/splash) sono esclusi da rust-embed perché il
+/// connettore GitHub rifiuta i contenuti binari: non sono mai stati
+/// caricati nel repository e non esisterebbero nella build Vercel.
+/// Sono invece incorporati come stringhe base64 in
+/// `src/png_assets.rs` (modulo `png_data/`), quindi sono testo
+/// caricabile con un push normale e arrivano comunque nel binario;
+/// `spa_fallback` li serve prima del fallback SPA, così
+/// `/icons/icon-512.png` ecc. restituiscono il PNG vero e non
+/// `index.html` (0.3.1 li serviva sbagliati).
 #[derive(RustEmbed)]
 #[folder = "web/"]
 #[exclude = "*.png"]
@@ -956,6 +961,12 @@ async fn spa_fallback(uri: Uri) -> impl IntoResponse {
     }
     let rel = path.trim_start_matches('/');
     if !rel.is_empty() && !rel.contains("..") {
+        // Prima i PNG incorporati come base64 (src/png_assets.rs):
+        // senza questo controllo cadrebbero nel fallback SPA e
+        // riceverebbero index.html invece del PNG vero.
+        if let Some(bytes) = crate::png_assets::png_asset(rel) {
+            return serve_bytes(rel, bytes.to_vec());
+        }
         if let Some(bytes) = embedded_asset(rel) {
             return serve_bytes(rel, bytes);
         }

@@ -3,6 +3,7 @@ pub mod consensus;
 pub mod geocode;
 pub mod openmeteo;
 pub mod output;
+pub mod png_assets;
 pub mod report;
 pub mod server;
 pub mod weather;

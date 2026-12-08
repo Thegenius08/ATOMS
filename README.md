@@ -140,16 +140,32 @@ la working directory non è quella del progetto — il deploy era
 `Ready` e `/health` funzionava, ma `/` mostrava solo una pagina
 bianca "Frontend non trovato.". Con l'embedding questo non può più
 succedere: se `web/` mancasse, fallisce la compilazione, non il
-server a runtime. I PNG di `icons/`, `splash/` e `app-icon/` sono
-esclusi di proposito: non sono mai stati caricati su GitHub (il
-connettore rifiuta i file binari), quindi non esistono nemmeno
-nella build Vercel.
+server a runtime. **PNG (dalla 0.3.2).** I PNG di `icons/`,
+`splash/`, `app-icon/` e `apple-touch-icon.png` sono esclusi da
+`rust-embed` perché il connettore GitHub rifiuta i file binari:
+sono invece incorporati nel binario come stringhe base64 in
+`src/png_assets.rs` (dati in `src/png_data/`, un file di testo
+per gruppo, nessuno sopra ~630 KB), decodificati una sola volta a
+runtime e serviti come `image/png` ai loro URL originali, prima
+del fallback SPA. Prima della 0.3.2 quegli URL ricevevano
+`index.html` (200 con 5.736 byte) invece del PNG vero, quindi
+favicon, apple-touch-icon, icone PWA e splash erano rotti.
 
 Il frontend è una SPA React: i dati li scarica **direttamente nel
 browser** da Open-Meteo (19 modelli), Air Quality, RainViewer e
 BigDataCloud — non passa dalle API Rust. Il server Rust serve solo
 i file statici incorporati e il fallback SPA (percorsi sconosciuti
 → `index.html`).
+
+**Località di default.** La SPA ricorda la località in
+`localStorage` (chiave `meteo_active_location_v3`), che è
+per-origine: su una visita nuova ad ATOMS la località è Roma
+(primo elemento dell'elenco interno), come su una visita nuova
+ad Aliseo; la Lissone salvata su Aliseo non si trasferisce.
+Basta scegliere Lissone una volta nella ricerca di ATOMS e resta
+salvata per l'origine ATOMS. Non si può forzare dal server senza
+modificare il bundle Aliseo (i parametri URL supportati sono solo
+`?gps=1` e `?search=1`), quindi il bundle resta byte-identico.
 
 Le API Rust restano disponibili in parallelo (vedi sotto): sono la
 parte Rust di ATOMS, con il consenso a mediana su 21 modelli, e la
@@ -168,6 +184,7 @@ Rotte:
 |---|---|
 | `GET /` | Frontend originale Aliseo (SPA). Il server non usa parametri: la SPA legge i suoi (?gps=1, ?search=1) e scarica i dati da Open-Meteo nel browser. |
 | `GET /assets/*`, `/manifest.json`, `/sw.js` | File statici del frontend Aliseo (incorporati nel binario). |
+| `GET /icons/*`, `/app-icon/*`, `/splash/*`, `/apple-touch-icon.png` | PNG originali Aliseo (incorporati come base64, vedi sopra). |
 | `GET /health` | `{"status":"ok"}` |
 | `GET /api/consensus?city=Roma&days=3` | Report JSON completo (corrente, giorni, oraria, 15 minuti, AQI, allerte, confidenza). Stessa base di `--json`, con campi aggiuntivi. |
 | `GET /api/consensus?lat=45.4642&lon=9.19&days=2` | Report JSON per coordinate |
