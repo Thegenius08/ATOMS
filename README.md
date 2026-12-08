@@ -14,26 +14,42 @@ Radar: RainViewer. Mappe: OpenStreetMap.
 
 ## Modelli
 
-Di default vengono usati 8 modelli (solo quelli che restituiscono dati;
-i valori nulli vengono saltati, quindi il conteggio varia per
-variabile/giorno):
+Di default vengono usati **21 modelli reali Open-Meteo** (come Aliseo,
+che ne dichiara 21; tutti verificati live contro l'API). Solo i modelli
+che restituiscono dati contano come fonti attive; i valori nulli
+vengono saltati, quindi il conteggio varia per variabile/giorno:
 
 - `ecmwf_ifs025` — ECMWF IFS (0.25°)
-- `gfs_seamless` — GFS (NOAA)
-- `icon_seamless` — ICON (DWD)
-- `meteofrance_seamless` — Météo-France
-- `gem_seamless` — GEM (Canada)
+- `ecmwf_aifs025` — ECMWF AIFS (0.25°)
+- `ecmwf_ifs` — ECMWF IFS
+- `gfs_seamless` — GFS Seamless (NOAA)
+- `ncep_gfs_global` — GFS Global (NOAA)
+- `icon_seamless` — ICON Seamless (DWD)
+- `dwd_icon_global` — ICON Global (DWD)
+- `dwd_icon_eu` — ICON EU (DWD)
+- `meteofrance_seamless` — Météo-France Seamless
+- `meteofrance_arpege_europe` — ARPEGE Europa
+- `gem_seamless` — GEM Seamless (Canada)
+- `cmc_gem_gdps` — GEM GDPS (Canada)
 - `ukmo_seamless` — UK Met Office
-- `jma_seamless` — JMA (Giappone)
+- `jma_seamless` — JMA Seamless (Giappone)
+- `jma_gsm` — JMA GSM (Giappone)
+- `kma_seamless` — KMA Seamless (Corea)
 - `metno_seamless` — MET Norway
+- `knmi_seamless` — KNMI Harmonie (Paesi Bassi)
+- `dmi_seamless` — DMI Harmonie (Danimarca)
+- `cma_grapes_global` — CMA GRAPES (Cina)
+- `bom_access_global` — BOM ACCESS (Australia)
 
-Se la chiamata a 8 modelli fallisce, ATOMS riprova con i 4 originali
-(ECMWF, GFS, ICON, Météo-France). Puoi cambiarli con `--models`, ad
-esempio `--models ecmwf_ifs025,gfs_seamless`.
+Se la chiamata a 21 modelli fallisce, ATOMS riprova con 8 e poi con i
+4 originali (ECMWF, GFS, ICON, Météo-France). Puoi cambiarli con
+`--models`, ad esempio `--models ecmwf_ifs025,gfs_seamless`.
 
 **Onestà sui dati:** ATOMS dichiara solo i modelli che usa davvero.
-Non dichiara 50 fonti: Aliseo ne dichiara 50 (33 attive), ma ATOMS
-ne usa 8, tutti Open-Meteo, e lo scrive nel piè di pagina.
+Non dichiara 50 fonti né 3B Meteo / Aeronautica / ARPAE: quelli non
+li scarica. Aliseo ne dichiara 50 (33 attive); ATOMS ne usa 21, tutti
+Open-Meteo, e lo scrive nel piè di pagina e nella barra del consenso
+("Consenso N Fonti" = modelli che hanno restituito almeno un valore).
 
 ## Installazione
 
@@ -75,7 +91,7 @@ Opzioni:
 | `--lat` / `--lon` | — | Coordinate (serve coppia, in alternativa a `--city`) |
 | `--city <nome>` | — | Città, risolta con Open-Meteo Geocoding |
 | `--days <1-7>` | `3` | Giorni di previsione |
-| `--models <lista>` | 8 modelli sopra | Modelli separati da virgola |
+| `--models <lista>` | 21 modelli sopra | Modelli separati da virgola |
 | `--json` | — | Output JSON invece che tabella leggibile |
 | `--hourly` | — | Aggiunge il consenso orario (temperatura, probabilità precipitazioni, vento) |
 
@@ -104,15 +120,15 @@ usciva con errore e Vercel rispondeva 500 `FUNCTION_INVOCATION_FAILED`.
 Pagina unica in italiano, schede in vetro scuro, località di default
 **Lissone** (come Aliseo; senza parametri usa Lissone, non Milano):
 
-- **Header**: logo ATOMS, cambio °C/°F, Cerca località, GPS, Come Funziona, Allerte, Impostazioni (tema chiaro/scuro/auto, salvate nel browser)
+- **Header**: logo ATOMS, cambio °C/°F, Cerca località, Posizione GPS, Come Funziona, Accessibilità, Allerte (con conteggio), Impostazioni (tema chiaro/scuro/auto, Liquid Glass, intensità vetro, salvate nel browser); pulsante "Torna in alto" in basso a destra
 - **Hero**: temperatura attuale gigante, condizione, percepita, max/min di oggi, barra del consenso con i modelli usati, preferiti, aggiorna
 - **Allerte meteo**: derivate dai dati (gelate se min ≤ 0°C, nebbia se visibilità < 1000 m o umidità ≥ 95%, vento se raffiche ≥ 50 km/h, pioggia se probabilità ≥ 70%) — nessuna allerta inventata
 - **Forecast Confidence**: punteggio /100 dall'accordo medio dei modelli, dispersione, rischio
 - **Previsione oraria**: prossime 24h, oggi, domani e giorni successivi; ogni ora icona, temperatura, probabilità di precipitazione e affidabilità
 - **Nowcast precipitazioni**: barre ogni 15 minuti per le prossime 12 ore
 - **Previsioni a 10 giorni**: tabella + grafico SVG (media/max/min) con statistiche
-- **Schede ambientali**: UV massimo, vento e raffiche (direzione, gradi), alba/tramonto, umidità e punto di rugiada, pressione, qualità aria (AQI europeo, PM2.5, PM10)
-- **Mappa**: Leaflet + OpenStreetMap con radar RainViewer; tocca un punto per le previsioni di quel punto
+- **Schede ambientali**: UV massimo (con intervallo tra i modelli che lo restituiscono), vento e raffiche (direzione, gradi), alba/tramonto, umidità e punto di rugiada, pressione di superficie e a livello del mare, qualità aria (AQI europeo, PM2.5, PM10)
+- **Mappa**: Leaflet + OpenStreetMap con radar RainViewer e interruttore Satellite; tocca un punto per le previsioni di quel punto. Nota: le tessere radar RainViewer sono reali solo fino a zoom 7 (da zoom 8 in su il server restituisce un segnaposto "Zoom Level Not Supported"), quindi la mappa parte a zoom 7 e il layer radar ha `maxZoom: 7`; il percorso delle tessere è quello restituito dall'API RainViewer (`radar.past[].path`), non il timestamp.
 - **Ricerca**: modale con suggerimenti (via `/api/search`), zone salvate (Lissone, Milano, Lecco, Como, Torino, Roma), preferiti
 
 La pagina è renderizzata dal server: il contenuto principale funziona

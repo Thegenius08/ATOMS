@@ -5,7 +5,7 @@ fn query_parsing_defaults() {
     assert_eq!(parse_days(None).unwrap(), 3);
     assert!(parse_days(Some(11)).is_err());
     assert_eq!(parse_days_web(None).unwrap(), 10);
-    assert_eq!(parse_models(None).len(), 8);
+    assert_eq!(parse_models(None).len(), 21);
     assert!(parse_hourly(Some("1")));
     assert!(!parse_hourly(None));
 }

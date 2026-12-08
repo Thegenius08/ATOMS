@@ -1,6 +1,6 @@
 [package]
 name = "atoms"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "ATOMS — meteo consensus: previsioni da più modelli Open-Meteo con consenso (mediana, media, spread, accordo)"
 license = "MIT"
@@ -14,6 +14,7 @@ path = "src/main.rs"
 anyhow = "1"
 axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
 clap = { version = "4", features = ["derive"] }
 # rustls-tls-native-roots: TLS rustls, ma con le radici CA di sistema
 # (necessario dietro proxy con CA locale, dove le sole radici webpki
