@@ -63,6 +63,63 @@ Opzioni:
 | `--json` | — | Output JSON invece della tabella |
 | `--hourly` | — | Aggiunge il consenso orario (temperatura, probabilità precipitazioni, vento) |
 
+## Web / Vercel
+
+ATOMS può funzionare anche come server web, oltre che come CLI.
+La CLI resta invariata: se dai una posizione (`--city` o `--lat/--lon`)
+funziona come prima.
+
+```bash
+# Server locale sulla porta 3000
+atoms serve
+# oppure, con porta esplicita
+atoms serve --port 3001
+# equivalente con flag
+atoms --serve --port 3001
+```
+
+Se la variabile `PORT` è impostata e non dai nessuna posizione, il
+server parte da solo (è il caso Vercel, che avvia il binario senza
+argomenti ma con `PORT` impostata). Prima, senza argomenti, la CLI
+usciva con errore e Vercel rispondeva 500 `FUNCTION_INVOCATION_FAILED`.
+
+Rotte:
+
+| Rotta | Descrizione |
+|---|---|
+| `GET /` | Pagina HTML con form (città, giorni), tabella del consenso e link al JSON. Senza parametri usa Milano. Funziona senza JavaScript. |
+| `GET /health` | `{"status":"ok"}` |
+| `GET /api/consensus?city=Roma&days=3` | Report JSON, stessa forma di `--json` |
+| `GET /api/consensus?lat=45.4642&lon=9.19&days=2&models=...&hourly=1` | Report JSON per coordinate |
+
+Senza città né coordinate, `/api/consensus` usa Milano di default
+(45.4642, 9.19) invece di dare errore. Input non validi (`days` fuori
+1–7, solo `lat` senza `lon`) danno 400 con `{"error": "..."}`;
+errori di Open-Meteo danno 502.
+
+### Deploy su Vercel
+
+Il progetto include un `Dockerfile` multi-stage alla radice: Vercel,
+quando non rileva altri framework, seleziona il preset **Container**,
+compila l'immagine e la esegue come Function HTTP. Il container
+ascolta sulla porta 80 o su quella in `PORT` (`ENV PORT=80` nel
+Dockerfile, ma il valore dell'ambiente a runtime ha la precedenza).
+
+```bash
+# In locale (se Docker è installato)
+docker build -t atoms-test .
+docker run -p 3001:80 atoms-test
+# poi apri http://127.0.0.1:3001/
+```
+
+Non c'è un `vercel.json`: per un singolo servizio container è
+sufficiente il `Dockerfile` alla radice (documentazione Vercel: il
+`Dockerfile` viene rilevato e servito come Function). La forma
+`services` in `vercel.json` serve per più servizi e resterebbe interna
+senza rewrite, quindi non è stata aggiunta. Se nel progetto Vercel
+fosse ancora selezionato un altro preset, scegli **Container** nelle
+impostazioni del progetto.
+
 ## Come viene calcolato il consenso
 
 Per ogni variabile e ogni giorno/ora, ATOMS raccoglie un valore per modello

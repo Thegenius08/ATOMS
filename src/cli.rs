@@ -1,4 +1,4 @@
-use clap::Parser;
+use clap::{Parser, Subcommand};
 
 /// ATOMS — meteo consensus: previsioni da più modelli Open-Meteo,
 /// aggregate in un consenso (mediana, media, spread, accordo).
@@ -35,6 +35,28 @@ pub struct Args {
     /// Mostra anche il consenso orario (temperature, probabilità precipitazioni, vento)
     #[arg(long)]
     pub hourly: bool,
+
+    /// Avvia il server web invece della CLI (come `atoms serve`)
+    #[arg(long)]
+    pub serve: bool,
+
+    /// Porta del server web (default: env PORT, altrimenti 3000)
+    #[arg(long)]
+    pub port: Option<u16>,
+
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+}
+
+/// Sottocomandi. `serve` è l'equivalente di `--serve`.
+#[derive(Subcommand, Debug, Clone)]
+pub enum Commands {
+    /// Avvia il server web (HTTP) per Vercel / uso locale
+    Serve {
+        /// Porta del server web (default: env PORT, altrimenti 3000)
+        #[arg(long)]
+        port: Option<u16>,
+    },
 }
 
 impl Args {
@@ -50,12 +72,62 @@ impl Args {
         out
     }
 
+    /// Modalità server richiesta esplicitamente (`--serve` o `serve`).
+    pub fn serve_requested(&self) -> bool {
+        self.serve || matches!(self.command, Some(Commands::Serve { .. }))
+    }
+
+    /// Porta richiesta esplicitamente, se presente.
+    pub fn requested_port(&self) -> Option<u16> {
+        if let Some(Commands::Serve { port }) = self.command {
+            if port.is_some() {
+                return port;
+            }
+        }
+        self.port
+    }
+
+    /// Porta effettiva del server: --port / `serve --port` > env PORT > 3000.
+    /// La variabile PORT viene letta a runtime, quindi in container
+    /// (Dockerfile: ENV PORT=80) vince il valore dell'ambiente.
+    pub fn effective_port(&self) -> u16 {
+        if let Some(p) = self.requested_port() {
+            return p;
+        }
+        if let Ok(v) = std::env::var("PORT") {
+            if let Ok(p) = v.trim().parse::<u16>() {
+                return p;
+            }
+        }
+        3000
+    }
+
+    /// Ha senso avviare il server? Esplicito con --serve / `serve`,
+    /// oppure automatico quando PORT è impostata e non è stata data
+    /// nessuna posizione: è il caso Vercel, che avvia il binario
+    /// senza argomenti ma con PORT impostata. Prima, senza argomenti,
+    /// la CLI usciva con errore e Vercel rispondeva 500.
+    pub fn should_auto_serve(&self) -> bool {
+        if self.serve_requested() {
+            return true;
+        }
+        std::env::var("PORT").is_ok()
+            && self.city.is_none()
+            && self.lat.is_none()
+            && self.lon.is_none()
+    }
+
     pub fn validate(&self) -> anyhow::Result<()> {
         if !(1..=7).contains(&self.days) {
             anyhow::bail!("--days deve essere tra 1 e 7 (ricevuto {})", self.days);
         }
         if self.model_list().is_empty() {
             anyhow::bail!("--models non deve essere vuoto");
+        }
+        // In modalità server la posizione non è obbligatoria:
+        // la homepage usa Milano di default e /api/consensus anche.
+        if self.serve_requested() {
+            return Ok(());
         }
         match (&self.city, self.lat, self.lon) {
             (Some(_), Some(_), Some(_)) => {
@@ -66,6 +138,58 @@ impl Args {
             (None, _, _) => {
                 anyhow::bail!("serve --city <nome> oppure --lat <val> --lon <val>");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base() -> Args {
+        Args {
+            lat: None,
+            lon: None,
+            city: None,
+            days: 3,
+            models: "ecmwf_ifs025,gfs_seamless".to_string(),
+            json: false,
+            hourly: false,
+            serve: false,
+            port: None,
+            command: None,
+        }
+    }
+
+    #[test]
+    fn serve_flag_skips_location_validation() {
+        let mut a = base();
+        a.serve = true;
+        assert!(a.validate().is_ok());
+        assert!(a.serve_requested());
+    }
+
+    #[test]
+    fn serve_subcommand_skips_location_validation() {
+        let mut a = base();
+        a.command = Some(Commands::Serve { port: Some(4000) });
+        assert!(a.validate().is_ok());
+        assert_eq!(a.effective_port(), 4000);
+    }
+
+    #[test]
+    fn cli_without_location_still_fails_validation() {
+        let a = base();
+        assert!(a.validate().is_err());
+    }
+
+    #[test]
+    fn effective_port_defaults_to_3000_without_env() {
+        // Non toccare PORT qui: il test gira senza PORT impostata
+        // nell'ambiente di `cargo test` (verificato da should_auto_serve).
+        let a = base();
+        if std::env::var("PORT").is_err() {
+            assert_eq!(a.effective_port(), 3000);
         }
     }
 }
