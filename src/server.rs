@@ -14,9 +14,9 @@ use serde::Deserialize;
 pub const DEFAULT_CITY: &str = "Lissone";
 pub const DEFAULT_LAT: f64 = 45.6124;
 pub const DEFAULT_LON: f64 = 9.2399;
-pub const DEFAULT_MODELS: &str =
-    "ecmwf_ifs025,gfs_seamless,icon_seamless,meteofrance_seamless,gem_seamless,ukmo_seamless,jma_seamless,metno_seamless";
-pub const VERSION: &str = "0.2.0";
+pub const DEFAULT_MODELS: &str = crate::openmeteo::DEFAULT_MODELS_21;
+pub const VERSION: &str = "0.2.1";
+pub const BUILD: &str = "20261208";
 
 /// Parametri di query condivisi da `/` e `/api/consensus`.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -138,11 +138,74 @@ fn hhmm(time: &str) -> String {
     time.split('T').nth(1).unwrap_or(time).chars().take(5).collect()
 }
 
+/// Etichetta di un giorno per la striscia oraria, resa ESATTAMENTE una
+/// volta: "Oggi" per il primo giorno, "Domani" per il secondo,
+/// "Gio 10 dic" per gli altri. (Prima il testo e lo span sotto il
+/// pulsante ripetevano la data: "Gio 10 dic 10 dic".)
+pub fn day_button_label(date: &str, idx: usize) -> String {
+    match idx {
+        0 => "Oggi".to_string(),
+        1 => "Domani".to_string(),
+        _ => {
+            let (wd, short) = day_label(date);
+            if wd.is_empty() {
+                short
+            } else {
+                format!("{wd} {short}")
+            }
+        }
+    }
+}
+
+/// Ora di generazione in Europe/Rome ("11:38").
+///
+/// `generated_at` è un RFC 3339 con offset (Europe/Rome, vedi
+/// report.rs). Prima veniva tagliata la parte oraria di un timestamp
+/// UTC e poi etichettata "Europe/Rome": alle 11:38 CET mostrava 10:38.
+/// Qui si converte esplicitamente nel fuso Europe/Rome.
+pub fn format_rome_time(rfc3339: &str) -> String {
+    let parsed = chrono::DateTime::parse_from_rfc3339(rfc3339)
+        .map(|dt| dt.with_timezone(&chrono_tz::Europe::Rome));
+    match parsed {
+        Ok(dt) => dt.format("%H:%M").to_string(),
+        Err(_) => rfc3339
+            .split('T')
+            .nth(1)
+            .map(|t| t.chars().take(5).collect())
+            .unwrap_or_default(),
+    }
+}
+
+/// URL di una tessera radar RainViewer v2.
+///
+/// Il percorso è quello restituito dall'API RainViewer
+/// (`radar.past[].path`, es. "/v2/radar/1fe564832c34"), NON il
+/// timestamp: con il timestamp come percorso le tessere a zoom alto
+/// restituivano un segnaposto. Le tessere radar reali esistono solo
+/// fino a zoom 7: da zoom 8 in su il server restituisce sempre lo
+/// stesso PNG da 1370 byte con la scritta di zoom non supportato
+/// (verificato live il 2026-12-08). Per questo il layer radar va
+/// usato con maxZoom 7 e la mappa parte a zoom 7.
+pub fn rainviewer_tile_url(path: &str, z: u8, x: u32, y: u32) -> String {
+    format!("https://tilecache.rainviewer.com{path}/256/{z}/{x}/{y}/2/1_1.png")
+}
+
+/// Zoom massimo supportato dalle tessere radar RainViewer.
+pub const RAINVIEWER_MAX_ZOOM: u8 = 7;
+
 const CSS: &str = r#"
-:root{--bg1:#0b3d5c;--bg2:#0a2540;--ink:#fff;--muted:#cfe3ef;--glass:rgba(10,30,50,.55);--glass2:rgba(255,255,255,.10);--line:rgba(255,255,255,.18);--teal:#2dd4bf;--yellow:#facc15;--pink:#f472b6;--green:#4ade80;--red:#f87171}
+:root{--bg1:#0b3d5c;--bg2:#0a2540;--ink:#fff;--muted:#cfe3ef;--glass:rgba(10,30,50,.55);--glass2:rgba(255,255,255,.10);--line:rgba(255,255,255,.18);--teal:#2dd4bf;--yellow:#facc15;--pink:#f472b6;--green:#4ade80;--red:#f87171;--glass-alpha:.55}
 [data-theme="light"]{--bg1:#7ec8e3;--bg2:#e8f4f8;--ink:#0b2536;--muted:#33566e;--glass:rgba(255,255,255,.75);--glass2:rgba(255,255,255,.6);--line:rgba(11,37,54,.15);--teal:#0d9488}
 *{box-sizing:border-box}
-body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:linear-gradient(180deg,#38bdf8 0%,#0ea5a5 28%,#0b3d5c 55%,#081c33 100%);min-height:100vh}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#020617;min-height:100vh}
+body::before{content:"";position:fixed;inset:0;z-index:-2;background:linear-gradient(180deg,#38bdf8 0%,#0ea5a5 26%,#0b3d5c 52%,#081c33 78%,#020617 100%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+radial-gradient(circle at 88% 9%,rgba(253,224,71,.95) 0 46px,rgba(253,224,71,.45) 46px 90px,rgba(253,224,71,0) 90px),
+radial-gradient(ellipse at 50% 118%,#04101f 0 38%,transparent 62%)}
+body.no-glass .card,body.no-glass header{background:rgba(8,28,51,.92);backdrop-filter:none}
+body.large-text{font-size:1.15rem}
+body.high-contrast{--muted:#fff;--line:rgba(255,255,255,.55)}
+body.high-contrast .card{border-width:2px}
 a{color:var(--teal)}
 header{position:sticky;top:0;z-index:50;display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;padding:.6rem 1rem;background:rgba(8,28,51,.75);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
 header .logo{font-size:1.4rem;font-weight:800;letter-spacing:.02em;margin-right:auto}
@@ -151,7 +214,9 @@ header .logo small{display:block;font-size:.65rem;font-weight:400;color:var(--mu
 .btn:hover{border-color:var(--teal)}
 .btn.primary{background:var(--teal);color:#04222b;border-color:transparent;font-weight:700}
 main{max-width:1060px;margin:0 auto;padding:1rem}
-.card{background:var(--glass);border:1px solid var(--line);border-radius:22px;padding:1.1rem 1.2rem;margin:0 0 1rem;backdrop-filter:blur(14px);box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.card{background:color-mix(in srgb,rgb(10 30 50) calc(var(--glass-alpha)*100%),transparent);border:1px solid var(--line);border-radius:22px;padding:1.1rem 1.2rem;margin:0 0 1rem;backdrop-filter:blur(14px);box-shadow:0 8px 30px rgba(0,0,0,.25)}
+#toTop{position:fixed;right:1rem;bottom:1rem;z-index:60;display:none;border-radius:999px}
+#toTop.show{display:block}
 h1{font-size:2.6rem;margin:.1rem 0}
 h2{margin:.2rem 0 .7rem;font-size:1.05rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 h3{margin:.2rem 0 .6rem}
@@ -226,6 +291,18 @@ function applyTheme(t){
   document.body.setAttribute('data-theme',t);
   try{localStorage.setItem('atoms-theme',t)}catch(e){}
 }
+function setGlass(on){
+  document.body.classList.toggle('no-glass',!on);
+  try{localStorage.setItem('atoms-glass',on?'1':'0')}catch(e){}
+}
+function setGlassIntensity(p){
+  document.documentElement.style.setProperty('--glass-alpha',(p/100).toFixed(2));
+  var el=document.getElementById('glassVal');if(el)el.textContent=p+'%';
+  try{localStorage.setItem('atoms-glass-intensity',p)}catch(e){}
+}
+function setLargeText(on){document.body.classList.toggle('large-text',on);try{localStorage.setItem('atoms-large-text',on?'1':'0')}catch(e){}}
+function setHighContrast(on){document.body.classList.toggle('high-contrast',on);try{localStorage.setItem('atoms-contrast',on?'1':'0')}catch(e){}}
+function scrollTop(){window.scrollTo({top:0,behavior:'smooth'})}
 function showDay(date){
   document.querySelectorAll('.daybtn').forEach(function(b){b.classList.toggle('active',b.getAttribute('data-day')===date)});
   document.querySelectorAll('.hour').forEach(function(h){
@@ -239,16 +316,35 @@ document.addEventListener('DOMContentLoaded',function(){
   var mapEl=document.getElementById('map');
   if(mapEl&&window.L){
     var lat=parseFloat(mapEl.getAttribute('data-lat')),lon=parseFloat(mapEl.getAttribute('data-lon'));
-    var map=L.map('map').setView([lat,lon],9);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors'}).addTo(map);
+    // Zoom 7: le tessere radar RainViewer sono reali solo fino a zoom 7;
+    // da zoom 8 in su il server restituisce il segnaposto
+    // da zoom 8 in su il server restituisce un segnaposto. Il layer radar ha quindi maxZoom 7.
+    var map=L.map('map').setView([lat,lon],7);
+    var osm=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap contributors',maxZoom:19}).addTo(map);
+    var sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{attribution:'© Esri, Maxar, Earthstar Geographics',maxZoom:19});
+    var radarLayer=null,radarOn=true,satOn=false;
+    window.toggleRadar=function(){radarOn=!radarOn;if(radarLayer){if(radarOn)radarLayer.addTo(map);else map.removeLayer(radarLayer)}var b=document.getElementById('radarBtn');if(b)b.textContent=radarOn?'Radar: attivo':'Radar: spento'};
+    window.toggleSat=function(){satOn=!satOn;if(satOn){map.removeLayer(osm);sat.addTo(map)}else{map.removeLayer(sat);osm.addTo(map)}var b=document.getElementById('satBtn');if(b)b.textContent=satOn?'Satellite: attivo':'Satellite: spento'};
     L.marker([lat,lon]).addTo(map).bindPopup(window.ATOMS_CITY||'').openPopup();
     fetch('https://api.rainviewer.com/public/weather-maps.json').then(function(r){return r.json()}).then(function(d){
       var past=d.radar&&d.radar.past;if(!past||!past.length)return;
-      var t=past[past.length-1].time;
-      L.tileLayer('https://tilecache.rainviewer.com/v2/radar/'+t+'/256/{z}/{x}/{y}/2/1_1.png',{opacity:0.6,attribution:'Radar: RainViewer'}).addTo(map);
+      // path è il segmento restituito dall'API (es. "/v2/radar/1fe564832c34"),
+      // NON il timestamp: con il timestamp le tessere non si caricano.
+      var path=past[past.length-1].path;
+      radarLayer=L.tileLayer('https://tilecache.rainviewer.com'+path+'/256/{z}/{x}/{y}/2/1_1.png',{opacity:0.6,maxZoom:7,attribution:'Radar: RainViewer'});
+      if(radarOn)radarLayer.addTo(map);
     }).catch(function(){});
     map.on('click',function(e){location.href='/?lat='+e.latlng.lat.toFixed(4)+'&lon='+e.latlng.lng.toFixed(4)});
   }
+  window.addEventListener('scroll',function(){
+    var b=document.getElementById('toTop');if(b)b.classList.toggle('show',window.scrollY>600);
+  },{passive:true});
+  try{
+    var gi=localStorage.getItem('atoms-glass-intensity');if(gi)setGlassIntensity(parseInt(gi,10));
+    if(localStorage.getItem('atoms-glass')==='0')setGlass(false);
+    if(localStorage.getItem('atoms-large-text')==='1')setLargeText(true);
+    if(localStorage.getItem('atoms-contrast')==='1')setHighContrast(true);
+  }catch(e){}
 });
 "#;
 
@@ -337,14 +433,27 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
     let feels = cur.and_then(|c| c.apparent_temperature);
     let tmax = today.and_then(|d| med(&d.temperature_max));
     let tmin = today.and_then(|d| med(&d.temperature_min));
-    let updated = report
-        .generated_at
-        .split('T')
-        .nth(1)
-        .map(|t| t.chars().take(5).collect::<String>())
-        .unwrap_or_default();
-    let models_list = report.models.join(", ");
-    let models_count = report.models.len();
+    // Ora locale corretta: generated_at è già in Europe/Rome, e
+    // format_rome_time la converte esplicitamente in quel fuso.
+    let updated = format_rome_time(&report.generated_at);
+    // Fonti attive: solo i modelli che hanno restituito almeno un valore.
+    // Niente 3B Meteo / Aeronautica / ARPAE: ATOMS non li scarica.
+    let active = if report.models_active.is_empty() {
+        report.models.clone()
+    } else {
+        report.models_active.clone()
+    };
+    let models_display: Vec<&str> = active
+        .iter()
+        .map(|m| crate::openmeteo::model_display_name(m))
+        .collect();
+    let models_short = if models_display.len() > 8 {
+        format!("{}, …", models_display[..8].join(", "))
+    } else {
+        models_display.join(", ")
+    };
+    let models_list = models_display.join(", ");
+    let models_count = active.len();
 
     // --- Allerte ---
     let alerts_html = if report.alerts.is_empty() {
@@ -377,15 +486,9 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
         "<button class=\"daybtn active\" data-day=\"__next24__\" onclick=\"showDay('__next24__')\">Prossime 24h</button>".to_string(),
     )
     .chain(hour_days.iter().enumerate().map(|(i, d)| {
-            let (wd, short) = day_label(d);
-            let label = match i {
-                0 => "Oggi".to_string(),
-                1 => "Domani".to_string(),
-                _ => format!("{wd} {short}"),
-            };
+            let label = day_button_label(d, i);
             format!(
-                "<button class=\"daybtn{}\" data-day=\"{d}\" onclick=\"showDay('{d}')\">{label}<br><span class=\"muted\" style=\"font-size:.8rem\">{short}</span></button>",
-                ""
+                "<button class=\"daybtn\" data-day=\"{d}\" onclick=\"showDay('{d}')\">{label}</button>"
             )
         }))
         .collect();
@@ -521,6 +624,16 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
     // --- Schede ambientali (giorno corrente) ---
     let uv = today.and_then(|d| med(&d.uv_index_max));
     let (uv_lab, uv_adv) = uv.map(uv_label).unwrap_or(("—", "Dati UV non disponibili."));
+    // Intervallo onesto tra i modelli che restituiscono l'UV (pochi in
+    // dicembre): mediana 1.6, non forzata a 4 come in Aliseo.
+    let uv_range = match today.and_then(|d| d.uv_index_max) {
+        Some(s) => format!(
+            "Intervallo modelli: {:.1}–{:.1} ({} modelli)",
+            s.min, s.max, s.count
+        ),
+        None => "UV non restituito dai modelli per oggi.".to_string(),
+    };
+    let pressure_msl = fmt1(cur.and_then(|c| c.pressure_msl), " hPa");
     let wind_dir = cur.and_then(|c| c.wind_direction);
     let wind_txt = match wind_dir {
         Some(d) => format!("{} ({:.0}°)", wind_compass(d), d),
@@ -566,8 +679,9 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
 <header><div class="logo">☁️ ATOMS<small>METEO CONSENSUS · v{ver}</small></div>
 <button class="btn" id="unitBtn" onclick="setUnit(getUnit()==='C'?'F':'C')">°C</button>
 <button class="btn" onclick="openModal('searchModal')">🔍 Cerca località</button>
-<button class="btn" onclick="gps()">📍 GPS</button>
+<button class="btn" onclick="gps()">📍 Posizione GPS</button>
 <button class="btn" onclick="openModal('howModal')">Come Funziona</button>
+<button class="btn" onclick="openModal('a11yModal')">Accessibilità</button>
 <button class="btn" onclick="document.getElementById('alerts').scrollIntoView()">🔔 Allerte ({n_alerts})</button>
 <button class="btn" onclick="openModal('settingsModal')">⚙️ Impostazioni</button>
 </header>
@@ -579,7 +693,7 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
 <div class="bigtemp"><span data-c="{cur_t:.1}">{cur_t:.1}°C</span></div>
 <div style="font-size:1.2rem">{cond}</div>
 <div class="muted">Percepita <span data-c="{feels:.1}">{feels:.1}°C</span> · Max <span data-c="{tmax:.1}">{tmax:.1}°C</span> · Min <span data-c="{tmin:.1}">{tmin:.1}°C</span></div>
-<div style="margin-top:.6rem">Consenso <b>{n_models} modelli</b> ({models})</div>
+<div style="margin-top:.6rem">Consenso <b>{n_models} Fonti</b> ({models_short})</div>
 <div class="bar" style="margin-top:.4rem"><i style="width:{agree:.0}%"></i></div>
 <div class="muted" style="font-size:.85rem">Accordo medio: {agree:.0}%</div>
 </div>
@@ -611,25 +725,28 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
 </section>
 
 <section class="grid">
-<div class="card"><h2>☀️ Indice UV massimo</h2><div class="kv"><b>{uv_lab}</b> · {uv}</div><p class="muted">{uv_adv}</p></div>
+<div class="card"><h2>☀️ Indice UV massimo</h2><div class="kv"><b>{uv_lab}</b> · {uv}</div><div class="kv muted">{uv_range}</div><p class="muted">{uv_adv}</p></div>
 <div class="card"><h2>💨 Vento &amp; raffiche</h2><div class="kv">Direzione: <b>{wind_txt}</b></div><div class="kv">Velocità: <b>{wind}</b> · Raffiche: <b>{gusts}</b></div></div>
 <div class="card"><h2>🌅 Luce solare &amp; orari</h2><div class="kv">Alba: <b>{sunrise}</b> · Tramonto: <b>{sunset}</b></div></div>
 <div class="card"><h2>💧 Umidità relativa</h2><div class="kv">Umidità: <b>{hum}</b> · Punto di rugiada: <b>{dew}</b></div></div>
-<div class="card"><h2>📊 Pressione barica</h2><div class="kv"><b>{pressure}</b></div><p class="muted">Pressione di superficie (modello Open-Meteo).</p></div>
+<div class="card"><h2>📊 Pressione barica</h2><div class="kv"><b>{pressure}</b></div><div class="kv">Livello del mare: <b>{pressure_msl}</b></div><p class="muted">Pressione di superficie e a livello del mare (modello Open-Meteo, ora corrente).</p></div>
 <div class="card"><h2>🌫️ Qualità dell'aria (AQI)</h2>{aqi}</div>
 </section>
 
-<section class="card"><h2>🗺️ Mappa: radar pioggia — tocca un punto per le previsioni</h2>
+<section class="card"><h2>🗺️ Mappa: radar pioggia, temperatura e pioggia. Tocca un punto per le previsioni</h2>
+<div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.6rem"><button class="btn" id="radarBtn" onclick="toggleRadar()">Radar: attivo</button><button class="btn" id="satBtn" onclick="toggleSat()">Satellite: spento</button></div>
 <div id="map" data-lat="{lat:.4}" data-lon="{lon:.4}"></div>
-<p class="muted">Radar: RainViewer · Mappe: © OpenStreetMap contributors</p></section>
+<p class="muted">Radar: RainViewer (fino a zoom 7) · Mappe: © OpenStreetMap contributors · Tocca un punto qualsiasi, anche in mare, per le previsioni di quel punto.</p></section>
 
 <p><a href="{api}">Vedi come JSON</a> · <a href="/health">health</a> · <a href="/api/consensus?city={city_enc}&amp;days={days}">API</a></p>
 </main>
 <footer>
-<p><b>ATOMS</b> · meteo consensus · v{ver} · Modelli: {models}</p>
-<p>Dati meteo: Open-Meteo.com · Radar: RainViewer · Mappe: OpenFreeMap / OpenStreetMap · Geocoding: Open-Meteo</p>
-<p>I modelli mostrati sono solo quelli effettivamente usati per il consenso. Nessuna fonte inventata.</p>
+<p><b>ATOMS</b> · Previsioni Meteo Multi-Modello · Version {ver} · BETA · build{build} · BY THEGENIUS08</p>
+<p>Modelli (solo quelli effettivamente usati): {models}</p>
+<p>Dati meteo: Open-Meteo.com · Radar: RainViewer · Mappe: OpenStreetMap · Geocoding: Open-Meteo</p>
+<p><a style="cursor:pointer" onclick="openModal('howModal')">Privacy e dati</a> · Il consenso è la mediana dei modelli elencati sopra; nessuna fonte inventata.</p>
 </footer>
+<button class="btn primary" id="toTop" onclick="scrollTop()">↑ Torna in alto</button>
 
 <div class="modal" id="searchModal"><div class="box">
 <h3>🔍 Cerca località</h3>
@@ -648,18 +765,30 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
 
 <div class="modal" id="howModal"><div class="box">
 <h3>Come funziona ATOMS</h3>
-<p>ATOMS scarica le previsioni da {n_models} modelli globali Open-Meteo e ne calcola il consenso con la <b>mediana</b>: il valore centrale, robusto rispetto a un modello fuori scala. Per ogni variabile mostra anche media, minimo, massimo, spread e accordo tra modelli.</p>
-<p>Più modelli concordano, più la previsione è stabile. L'intervallo di confidenza deriva direttamente dallo spread.</p>
+<p>ATOMS scarica le previsioni da <b>{n_models} modelli globali Open-Meteo</b> e ne calcola il consenso con la <b>mediana</b>: il valore centrale, robusto rispetto a un modello fuori scala. Per ogni variabile mostra anche media, minimo, massimo, spread e accordo tra modelli.</p>
+<p>Più modelli concordano, più la previsione è stabile. L'intervallo di confidenza al 90% deriva direttamente dallo spread tra i modelli. La previsione si aggiorna a ogni caricamento della pagina.</p>
 <p>Modelli: {models}.</p>
+<p class="muted">Nessun peso inventato per centro: tutti i modelli contano allo stesso modo, e i valori nulli di un modello per una variabile vengono semplicemente saltati.</p>
 <button class="btn" onclick="closeModal('howModal')">Chiudi</button>
 </div></div>
 
 <div class="modal" id="settingsModal"><div class="box">
 <h3>⚙️ Impostazioni</h3>
 <p>Aspetto: <button class="btn" onclick="applyTheme('light')">Chiaro</button> <button class="btn" onclick="applyTheme('dark')">Scuro</button> <button class="btn" onclick="applyTheme('auto')">Auto</button></p>
+<p>Liquid Glass: <button class="btn" onclick="setGlass(true)">Attivo</button> <button class="btn" onclick="setGlass(false)">Spento</button></p>
+<p>Intensità vetro: <input type="range" min="20" max="90" value="55" oninput="setGlassIntensity(this.value)"> <span id="glassVal">55%</span></p>
 <p>Unità: <button class="btn" onclick="setUnit('C')">°C</button> <button class="btn" onclick="setUnit('F')">°F</button></p>
 <p class="muted">Le preferenze sono salvate in questo browser.</p>
 <button class="btn" onclick="closeModal('settingsModal')">Chiudi</button>
+</div></div>
+
+<div class="modal" id="a11yModal"><div class="box">
+<h3>Accessibilità</h3>
+<p>Testo grande: <button class="btn" onclick="setLargeText(true)">Attivo</button> <button class="btn" onclick="setLargeText(false)">Spento</button></p>
+<p>Alto contrasto: <button class="btn" onclick="setHighContrast(true)">Attivo</button> <button class="btn" onclick="setHighContrast(false)">Spento</button></p>
+<p>Riduzione movimento: il sito non usa animazioni pesanti; le transizioni sono minime.</p>
+<p class="muted">Le preferenze sono salvate in questo browser.</p>
+<button class="btn" onclick="closeModal('a11yModal')">Chiudi</button>
 </div></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -678,6 +807,7 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
         tmax = tmax.unwrap_or(0.0),
         tmin = tmin.unwrap_or(0.0),
         n_models = models_count,
+        models_short = html_escape(&models_short),
         models = html_escape(&models_list),
         agree = conf.agreement * 100.0,
         alerts = alerts_html,
@@ -694,6 +824,7 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
         day_rows = day_rows,
         uv_lab = uv_lab,
         uv = fmt1(uv, ""),
+        uv_range = html_escape(&uv_range),
         uv_adv = uv_adv,
         wind_txt = wind_txt,
         wind = fmt1(cur.and_then(|c| c.wind_speed), " km/h"),
@@ -703,7 +834,9 @@ fn render_home(report: &FullReport, q: &ConsensusQuery, days: u8) -> String {
         hum = fmt0(humidity, "%"),
         dew = fmt1(dew, " °C"),
         pressure = fmt1(pressure, " hPa"),
+        pressure_msl = pressure_msl,
         aqi = aqi_html,
+        build = BUILD,
         lat = report.latitude,
         lon = report.longitude,
         api = api_link,
@@ -869,13 +1002,54 @@ mod tests {
     }
 
     #[test]
-    fn parse_models_default_is_8() {
-        assert_eq!(parse_models(None).len(), 8);
+    fn parse_models_default_is_21() {
+        assert_eq!(parse_models(None).len(), 21);
         assert_eq!(
             parse_models(Some("ecmwf_ifs025, gfs_seamless,ecmwf_ifs025")),
             vec!["ecmwf_ifs025".to_string(), "gfs_seamless".to_string()]
         );
-        assert_eq!(parse_models(Some(",,,")).len(), 8);
+        assert_eq!(parse_models(Some(",,,")).len(), 21);
+        // Tutti distinti e tutti nomi reali Open-Meteo.
+        let all = parse_models(None);
+        let mut sorted = all.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), 21);
+        assert!(all.contains(&"ecmwf_ifs025".to_string()));
+        assert!(all.contains(&"bom_access_global".to_string()));
+    }
+
+    #[test]
+    fn day_button_label_rendered_once() {
+        // Bug: "Gio 10 dic 10 dic". L'etichetta deve comparire una sola volta.
+        let label = day_button_label("2026-12-10", 2);
+        assert_eq!(label, "Gio 10 dic");
+        assert_eq!(label.matches("10 dic").count(), 1);
+        assert_eq!(day_button_label("2026-12-08", 0), "Oggi");
+        assert_eq!(day_button_label("2026-12-09", 1), "Domani");
+    }
+
+    #[test]
+    fn format_rome_time_converts_utc_to_cet() {
+        // Bug: "Aggiornato: 10:38 · Europe/Rome" alle 11:38 CET.
+        // 10:38 UTC = 11:38 in Europe/Rome (CET, +1) l'8 dicembre.
+        assert_eq!(format_rome_time("2026-12-08T10:38:00Z"), "11:38");
+        assert_eq!(format_rome_time("2026-12-08T11:38:00+01:00"), "11:38");
+        assert_eq!(format_rome_time("2026-07-08T10:38:00Z"), "12:38"); // CEST, +2
+    }
+
+    #[test]
+    fn rainviewer_tile_url_uses_api_path_not_time() {
+        // Bug: le tessere radar usavano il timestamp come percorso e
+        // mostravano un segnaposto di zoom non supportato. Il percorso è quello
+        // restituito dall'API (radar.past[].path).
+        let url = rainviewer_tile_url("/v2/radar/1fe564832c34", 7, 67, 45);
+        assert_eq!(
+            url,
+            "https://tilecache.rainviewer.com/v2/radar/1fe564832c34/256/7/67/45/2/1_1.png"
+        );
+        assert!(!url.contains("1796726400"));
+        assert_eq!(RAINVIEWER_MAX_ZOOM, 7);
     }
 
     #[test]
